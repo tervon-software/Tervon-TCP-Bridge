@@ -75,7 +75,7 @@ func (s PathServer) acceptPath(ctx context.Context, conn io.ReadWriter, state tl
 		if _, err := io.ReadFull(conn, id[:]); err != nil {
 			return id, nil, err
 		}
-		attachment, err = s.Registry.Resume(id, peer)
+		attachment, err = s.Registry.ResumeWhenDetached(ctx, id, peer)
 		if err != nil {
 			return id, nil, err
 		}

@@ -271,3 +271,9 @@ Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. 
 Branch work/tdp, base fd49ab9937224b90cff9e7e59dafdb32e3197e5d. Removed test-triggered QUIC stream I/O deadlines from duplex_migration_test.go. The fixture configures quic-go with a 500 ms idle timeout and 100 ms keepalive. Dropping UDP now lets QUIC itself detect inactivity. The test asserts the server receives the QUIC idle-timeout error and verifies the client loop resumes on TCP and returns to QUIC with identical payloads and one backend dial.
 
 Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The timings are test-only; the server fixture still sequences TCP accept after QUIC detach. Independent listener ordering, repeated-loss testing and CLI wiring remain pending.
+
+## Resume waits for the active attachment to release
+
+Branch work/tdp, base 0667ae8a382145b92c65b5d0cef6aa1d1a0a4f82. The authenticated RESUME handshake now waits for the current attachment to detach or end within its negotiation context. The registry does not replace an active path and rejects a different fingerprint. The direct Resume method remains nonblocking. Per-attachment notification is published under the registry lock; waiting does not hold that lock.
+
+Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The deadline test verifies that an active path remains usable after a resume attempt times out. The loopback test now accepts TCP without waiting on the test channel for QUIC detachment and checks both transport transitions and byte integrity. Repeated-loss acceptance and CLI integration remain pending.

@@ -133,13 +133,6 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 	serverWire := tls.Server(rawServer, serverTLS)
 	secondServer := make(chan error, 1)
 	go func() {
-		err := <-firstServer
-		var idle *quic.IdleTimeoutError
-		if !errors.Is(err, ErrPathIO) || !errors.As(err, &idle) {
-			secondServer <- errors.Join(errors.New("expected QUIC idle timeout"), err)
-			_ = rawServer.Close()
-			return
-		}
 		resumed, path, err := TCPServer(server).AcceptPath(ctx, serverWire)
 		if err == nil {
 			err = registry.ServeDuplexPath(ctx, resumed, path, serverWire, window, time.Second)
@@ -166,6 +159,10 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 	}
 	exchange("TCP during failed QUIC recovery")
 	link.drop.Store(false)
+	var idle *quic.IdleTimeoutError
+	if err := <-firstServer; !errors.Is(err, ErrPathIO) || !errors.As(err, &idle) {
+		t.Fatalf("expected QUIC idle timeout: %v", err)
+	}
 	if err := <-secondServer; err != nil {
 		t.Fatal(err)
 	}

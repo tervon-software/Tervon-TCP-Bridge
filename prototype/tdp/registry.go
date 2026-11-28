@@ -1,6 +1,7 @@
 package tdp
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"net"
@@ -22,6 +23,7 @@ type registeredSession struct {
 	deadline  time.Time
 	transport Transport
 	openedAt  time.Time
+	released  chan struct{}
 }
 
 // Registry owns registered sessions. Adapters must release paths through
@@ -82,33 +84,63 @@ func (r *Registry) Open(peer [32]byte, backend net.Conn) (SessionID, *Attachment
 		if err != nil {
 			return SessionID{}, nil, err
 		}
-		r.sessions[id] = &registeredSession{session: session, path: path}
+		r.sessions[id] = &registeredSession{session: session, path: path, released: make(chan struct{})}
 		return id, path, nil
 	}
 }
 
 // Resume requires the verified fingerprint from the new transport.
 func (r *Registry) Resume(id SessionID, peer [32]byte) (*Attachment, error) {
+	path, _, err := r.resume(id, peer)
+	return path, err
+}
+
+// ResumeWhenDetached waits for an authenticated session's current path to
+// release it. The caller bounds this wait with the negotiation context.
+func (r *Registry) ResumeWhenDetached(ctx context.Context, id SessionID, peer [32]byte) (*Attachment, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		path, released, err := r.resume(id, peer)
+		if released == nil {
+			return path, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-released:
+		}
+	}
+}
+
+func (r *Registry) resume(id SessionID, peer [32]byte) (*Attachment, <-chan struct{}, error) {
 	r.mu.Lock()
 	entry := r.sessions[id]
 	if entry == nil || entry.session.owner != peer {
 		r.mu.Unlock()
-		return nil, ErrSessionMissing
+		return nil, nil, ErrSessionMissing
 	}
 	if !entry.deadline.IsZero() && !r.now().Before(entry.deadline) {
 		delete(r.sessions, id)
 		r.mu.Unlock()
 		_ = entry.session.Close()
-		return nil, ErrSessionMissing
+		return nil, nil, ErrSessionMissing
 	}
 
+	if entry.path != nil {
+		released := entry.released
+		r.mu.Unlock()
+		return nil, released, ErrSessionBusy
+	}
 	path, err := entry.session.Attach(peer)
 	if err == nil {
 		entry.path = path
+		entry.released = make(chan struct{})
 		entry.deadline = time.Time{}
 	}
 	r.mu.Unlock()
-	return path, err
+	return path, nil, err
 }
 
 // Detach starts the grace period after all backend I/O on path has stopped.
@@ -134,6 +166,8 @@ func (r *Registry) detach(id SessionID, path *Attachment, reason PathCloseReason
 	}
 	path.Detach()
 	entry.path = nil
+	close(entry.released)
+	entry.released = nil
 	now := r.now()
 	entry.deadline = now.Add(r.grace)
 	event := r.closedEvent(entry, now, reason)
@@ -160,6 +194,7 @@ func (r *Registry) EndWithReason(id SessionID, path *Attachment, reason PathClos
 		return ErrSessionMissing
 	}
 	delete(r.sessions, id)
+	close(entry.released)
 	event := r.closedEvent(entry, r.now(), reason)
 	r.mu.Unlock()
 	err := entry.session.Close()
