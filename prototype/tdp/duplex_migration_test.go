@@ -46,13 +46,16 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 	}
 	defer socket.Close()
 	link := &testUDPLink{PacketConn: socket}
-	listener, err := quic.Listen(link, serverTLS, nil)
+	quicConfig := &quic.Config{
+		MaxIdleTimeout:  500 * time.Millisecond,
+		KeepAlivePeriod: 100 * time.Millisecond,
+	}
+	listener, err := quic.Listen(link, serverTLS, quicConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
 	firstServer := make(chan error, 1)
-	blackhole := make(chan struct{})
 	go func() {
 		conn, err := listener.Accept(ctx)
 		if err == nil {
@@ -62,19 +65,12 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 			var path *Attachment
 			stream, id, path, err = server.AcceptQUICPath(ctx, conn)
 			if err == nil {
-				go func() {
-					select {
-					case <-blackhole:
-						_ = stream.SetDeadline(time.Now().Add(200 * time.Millisecond))
-					case <-ctx.Done():
-					}
-				}()
 				err = registry.ServeDuplexPath(ctx, id, path, stream, window, time.Second)
 			}
 		}
 		firstServer <- err
 	}()
-	quicConn, err := quic.DialAddr(ctx, listener.Addr().String(), clientTLS, nil)
+	quicConn, err := quic.DialAddr(ctx, listener.Addr().String(), clientTLS, quicConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +102,7 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 			if link.drop.Load() {
 				return nil, io.ErrClosedPipe
 			}
-			return quic.DialAddr(attempt, listener.Addr().String(), clientTLS, nil)
+			return quic.DialAddr(attempt, listener.Addr().String(), clientTLS, quicConfig)
 		},
 	}
 	go func() {
@@ -134,15 +130,13 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 	}
 	exchange("QUIC")
 	link.drop.Store(true)
-	close(blackhole)
-	if err := stream.SetDeadline(time.Now().Add(200 * time.Millisecond)); err != nil {
-		t.Fatal(err)
-	}
 	serverWire := tls.Server(rawServer, serverTLS)
 	secondServer := make(chan error, 1)
 	go func() {
-		if err := <-firstServer; !errors.Is(err, ErrPathIO) {
-			secondServer <- err
+		err := <-firstServer
+		var idle *quic.IdleTimeoutError
+		if !errors.Is(err, ErrPathIO) || !errors.As(err, &idle) {
+			secondServer <- errors.Join(errors.New("expected QUIC idle timeout"), err)
 			_ = rawServer.Close()
 			return
 		}

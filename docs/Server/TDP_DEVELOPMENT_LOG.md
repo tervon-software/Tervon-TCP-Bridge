@@ -265,3 +265,9 @@ Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. 
 Branch work/tdp, base 51328be7e8398b89ef081e7d29bb885ddc46263a. ClientPaths.RunClientSession owns the sequence of duplex stages and reuses the same session ID, local connection and Transfer. It alternates the existing QUIC failure and TCP recovery helpers while transitions succeed. Superseded recovered QUIC connections are closed; successful completion returns the final recovered connection to the caller so peer completion can precede shutdown.
 
 Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The real-socket test now starts one client loop and verifies both payload directions and one backend dial across the full cycle. It covers one outage and uses injected deadlines and server sequencing. Repeated-loss testing, runtime server detection and CLI wiring remain pending.
+
+## QUIC idle timeout drives the loopback handoff
+
+Branch work/tdp, base fd49ab9937224b90cff9e7e59dafdb32e3197e5d. Removed test-triggered QUIC stream I/O deadlines from duplex_migration_test.go. The fixture configures quic-go with a 500 ms idle timeout and 100 ms keepalive. Dropping UDP now lets QUIC itself detect inactivity. The test asserts the server receives the QUIC idle-timeout error and verifies the client loop resumes on TCP and returns to QUIC with identical payloads and one backend dial.
+
+Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The timings are test-only; the server fixture still sequences TCP accept after QUIC detach. Independent listener ordering, repeated-loss testing and CLI wiring remain pending.
