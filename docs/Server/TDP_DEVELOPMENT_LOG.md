@@ -259,3 +259,9 @@ Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. 
 Branch work/tdp, base 016d7ee70b2a3f574ff22284b04533ef3d5b5464. Added RunQUICUntilTCP to run an attached QUIC stream, detect transport I/O failure, and negotiate a TCP resume with the original session ID under a bounded context. Both client transition helpers now initiate RESUME in the duplex loopback test. That test verifies both payload directions and a single backend dial across the full cycle.
 
 Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The test still supplies the failure deadlines, serializes server detach and TCP accept, and starts the duplex stages individually. Runtime detection policy, repeated outages, continuous-load acceptance and CLI wiring remain pending.
+
+## Unified duplex client session loop
+
+Branch work/tdp, base 51328be7e8398b89ef081e7d29bb885ddc46263a. ClientPaths.RunClientSession owns the sequence of duplex stages and reuses the same session ID, local connection and Transfer. It alternates the existing QUIC failure and TCP recovery helpers while transitions succeed. Superseded recovered QUIC connections are closed; successful completion returns the final recovered connection to the caller so peer completion can precede shutdown.
+
+Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The real-socket test now starts one client loop and verifies both payload directions and one backend dial across the full cycle. It covers one outage and uses injected deadlines and server sequencing. Repeated-loss testing, runtime server detection and CLI wiring remain pending.
