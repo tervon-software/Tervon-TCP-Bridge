@@ -345,3 +345,9 @@ This entry records candidate verification. The combined source trees are staged 
 ## Homeserver M6 cutover
 
 The operator reported CUTOVER=PASS after verifying the running Linux candidate hash and a fresh exact M6 policy ACK (`689992c5423c8b08675951b1cff16a88c01fd836530ee984cf793593a3bb7dc6`). The operator then reconnected Bridge on the rebuilt Android APK and confirmed it worked. This verifies the live M6 reconnect. Android TDP transport switching remains untested.
+
+## Android client integration candidate
+
+Prepared patches against the operator's current Android source snapshot and the rebuilt Android M6 core. TDP is opt-in and uses the discovered bridge host and TLS identity, an explicitly configured TDP listener port, and a selected VPN profile whose port matches the configured static backend port. Local client metrics record authenticated TCP and QUIC attachments, completed transitions, observed close reasons and lifetime aggregates. The app displays those metrics in a dedicated transport card.
+
+Full Go race suite and go vet passed. Isolated Linux QUIC → TCP → QUIC test of the modified client passed with both client switch counters, observed read error and planned handoff, positive lifetimes, one backend dial and byte-exact echo over 4,669,440 bytes. Android ARM64 core built (SHA-256 `a671167c143553597e7a683852fc7243b53177430655b11e99290fb43fcc2fee`). Android application compilation and device acceptance remain pending. The patches are delivered for application against the operator's source; this commit records the journal only.
