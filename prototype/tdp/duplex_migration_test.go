@@ -14,7 +14,7 @@ import (
 	"github.com/quic-go/quic-go"
 )
 
-func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
+func TestDuplexReturnsToQUICAfterRepeatedUDPLoss(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
@@ -55,20 +55,48 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	firstServer := make(chan error, 1)
+	const outages = 2
+	quicResults := make(chan error, outages+1)
 	go func() {
-		conn, err := listener.Accept(ctx)
-		if err == nil {
-			defer conn.CloseWithError(0, "")
-			var stream *quic.Stream
-			var id SessionID
-			var path *Attachment
-			stream, id, path, err = server.AcceptQUICPath(ctx, conn)
-			if err == nil {
-				err = registry.ServeDuplexPath(ctx, id, path, stream, window, time.Second)
+		for range outages + 1 {
+			conn, err := listener.Accept(ctx)
+			if err != nil {
+				quicResults <- err
+				return
 			}
+			t.Cleanup(func() { _ = conn.CloseWithError(0, "") })
+			go func() {
+				stream, id, path, err := server.AcceptQUICPath(ctx, conn)
+				if err == nil {
+					err = registry.ServeDuplexPath(ctx, id, path, stream, window, time.Second)
+				}
+				quicResults <- err
+			}()
 		}
-		firstServer <- err
+	}()
+	tcpListener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcpListener.Close()
+	tcpResults := make(chan error, outages)
+	go func() {
+		for range outages {
+			conn, err := tcpListener.AcceptTCP()
+			if err != nil {
+				tcpResults <- err
+				return
+			}
+			go func() {
+				defer conn.Close()
+				wire := tls.Server(conn, serverTLS)
+				id, path, err := TCPServer(server).AcceptPath(ctx, wire)
+				if err == nil {
+					err = registry.ServeDuplexPath(ctx, id, path, wire, window, time.Second)
+				}
+				tcpResults <- err
+			}()
+		}
 	}()
 	quicConn, err := quic.DialAddr(ctx, listener.Addr().String(), clientTLS, quicConfig)
 	if err != nil {
@@ -79,27 +107,31 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rawClient, rawServer := duplexTCPPair(t, deadline)
 	type clientResult struct {
 		conn *quic.Conn
 		err  error
 	}
 	clientDone := make(chan clientResult, 1)
-	firstAttempt := make(chan struct{})
+	failedProbe := make(chan struct{}, 1)
 	var attempts atomic.Int32
 	paths := ClientPaths{
 		ResumeTimeout: 2 * time.Second,
 		ProbeInterval: time.Millisecond,
 		ProbeTimeout:  time.Second,
-		DialTCP: func(context.Context) (*tls.Conn, error) {
-			return tls.Client(rawClient, clientTLS), nil
+		DialTCP: func(attempt context.Context) (*tls.Conn, error) {
+			conn, err := (&net.Dialer{}).DialContext(attempt, "tcp4", tcpListener.Addr().String())
+			if err != nil {
+				return nil, err
+			}
+			return tls.Client(conn, clientTLS), nil
 		},
 		DialQUIC: func(attempt context.Context) (*quic.Conn, error) {
-			if attempts.Add(1) == 1 {
-				defer close(firstAttempt)
-				return nil, io.ErrClosedPipe
-			}
+			attempts.Add(1)
 			if link.drop.Load() {
+				select {
+				case failedProbe <- struct{}{}:
+				default:
+				}
 				return nil, io.ErrClosedPipe
 			}
 			return quic.DialAddr(attempt, listener.Addr().String(), clientTLS, quicConfig)
@@ -128,45 +160,29 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 			}
 		}
 	}
-	exchange("QUIC")
-	link.drop.Store(true)
-	serverWire := tls.Server(rawServer, serverTLS)
-	secondServer := make(chan error, 1)
-	go func() {
-		resumed, path, err := TCPServer(server).AcceptPath(ctx, serverWire)
-		if err == nil {
-			err = registry.ServeDuplexPath(ctx, resumed, path, serverWire, window, time.Second)
+	exchange("initial QUIC")
+	for range outages {
+		link.drop.Store(true)
+		select {
+		case <-failedProbe:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
 		}
-		secondServer <- err
-	}()
-	finalServer := make(chan error, 1)
-	go func() {
-		conn, err := listener.Accept(ctx)
-		if err == nil {
-			t.Cleanup(func() { _ = conn.CloseWithError(0, "") })
-			stream, resumed, path, acceptErr := server.AcceptQUICPath(ctx, conn)
-			err = acceptErr
-			if err == nil {
-				err = registry.ServeDuplexPath(ctx, resumed, path, stream, window, time.Second)
-			}
+		exchange("TCP during UDP outage")
+		link.drop.Store(false)
+		var idle *quic.IdleTimeoutError
+		if err := <-quicResults; !errors.Is(err, ErrPathIO) || !errors.As(err, &idle) {
+			t.Fatalf("expected QUIC idle timeout: %v", err)
 		}
-		finalServer <- err
-	}()
-	select {
-	case <-firstAttempt:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+		if err := <-tcpResults; err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-failedProbe:
+		default:
+		}
+		exchange("recovered QUIC")
 	}
-	exchange("TCP during failed QUIC recovery")
-	link.drop.Store(false)
-	var idle *quic.IdleTimeoutError
-	if err := <-firstServer; !errors.Is(err, ErrPathIO) || !errors.As(err, &idle) {
-		t.Fatalf("expected QUIC idle timeout: %v", err)
-	}
-	if err := <-secondServer; err != nil {
-		t.Fatal(err)
-	}
-	exchange("QUIC after TCP")
 
 	for _, conn := range []*net.TCPConn{app, remote} {
 		if err := conn.CloseWrite(); err != nil {
@@ -180,10 +196,10 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 	if result.err != nil || result.conn == nil {
 		t.Fatalf("client session: %v", result.err)
 	}
-	if err := <-finalServer; err != nil {
+	if err := <-quicResults; err != nil {
 		t.Fatal(err)
 	}
-	if attempts.Load() < 2 {
+	if attempts.Load() < 2*outages {
 		t.Fatal("recovery did not retry the failed dial")
 	}
 	for _, conn := range []*net.TCPConn{app, remote} {
@@ -191,8 +207,8 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 			t.Fatalf("expected EOF without trailing bytes: %v", err)
 		}
 	}
-	if stats := registry.PathStatsSnapshot(); dials.Load() != 1 || stats.QUICToTCP != 1 || stats.TCPToQUIC != 1 ||
-		stats.TCP.ClosedByReason[PathCloseHandoff] != 1 {
+	if stats := registry.PathStatsSnapshot(); dials.Load() != 1 || stats.QUICToTCP != outages || stats.TCPToQUIC != outages ||
+		stats.TCP.ClosedByReason[PathCloseHandoff] != outages {
 		t.Fatalf("dials=%d stats=%+v", dials.Load(), stats)
 	}
 }

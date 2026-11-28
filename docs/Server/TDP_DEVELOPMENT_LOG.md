@@ -277,3 +277,9 @@ Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. 
 Branch work/tdp, base 0667ae8a382145b92c65b5d0cef6aa1d1a0a4f82. The authenticated RESUME handshake now waits for the current attachment to detach or end within its negotiation context. The registry does not replace an active path and rejects a different fingerprint. The direct Resume method remains nonblocking. Per-attachment notification is published under the registry lock; waiting does not hold that lock.
 
 Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The deadline test verifies that an active path remains usable after a resume attempt times out. The loopback test now accepts TCP without waiting on the test channel for QUIC detachment and checks both transport transitions and byte integrity. Repeated-loss acceptance and CLI integration remain pending.
+
+## Repeated UDP loss in one duplex session
+
+Branch work/tdp, base 2f9f607bd1a8cc986ba75ac0777cce80a8d32fce. The loopback test now runs two UDP blackholes through independent TCP and QUIC listeners and a single client session. It verifies byte integrity at checkpoints on each transport, two switches per direction, two planned TCP releases, FIN/EOF, and one backend dial.
+
+Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The fixture controls outage timing and checks payload at transport checkpoints. Continuous-load acceptance and CLI integration remain pending.
