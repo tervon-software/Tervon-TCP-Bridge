@@ -329,3 +329,15 @@ Build SHA-256:
 - Android arm64: `658cbf7cdd14d77ebc9956d7e84dc3be398c38fabb8dea9621c663ec7b415bfc`.
 
 Android device acceptance and TDP configuration in TervonVPN remain pending. These are build artifacts.
+
+## Rebuild on working M6 server and Android sources
+
+Use the latest working source for each target as the base for future changes. This candidate overlays the TDP package, opt-in CLI modes and TDP telemetry onto the two operator-supplied staged source trees (input archive SHA-256 `89de6bde6a9b8b714bc4cce695d426db17b30800a7bd43ce44d75df86305865d`). The Registrar and normal HTTP/2 modes retain their existing operation.
+
+Both source trees passed the full Go race suite and go vet. In ordinary server mode the isolated real-process policy test passed route and ACL reload, exact digest acknowledgment, rejection cases and restoration. The Linux TDP test passed QUIC → TCP → QUIC, with one backend dial and matching SHA-256 over 4,743,168 echoed bytes. The Android ARM64 PIE uses the Android linker. Android device testing remains pending.
+
+Candidate SHA-256:
+- Linux amd64: `7a958da2083c61c711f4a2466428c7f269bfb8d75d814d69cf70a4c7adc9d717`.
+- Android arm64: `40f4baa7efa113eed396229daa3752b6b15de881bb04e4b12f7b2b73aa0c5e0d`.
+
+This entry records candidate verification. The combined source trees are staged locally. No release assets or production services were changed. The separate experimental tdp-server mode still uses a single static route and ACL. Dynamic M6 updates were verified in ordinary server mode.
