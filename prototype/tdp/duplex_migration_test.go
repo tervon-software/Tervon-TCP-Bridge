@@ -83,8 +83,21 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstClient := make(chan error, 1)
-	go func() { firstClient <- RunDuplex(ctx, stream, local, transfer) }()
+	rawClient, rawServer := duplexTCPPair(t, deadline)
+	fallback := make(chan struct {
+		conn *tls.Conn
+		err  error
+	}, 1)
+	go func() {
+		conn, err := RunQUICUntilTCP(ctx, id, stream, local, transfer,
+			2*time.Second, func(context.Context) (*tls.Conn, error) {
+				return tls.Client(rawClient, clientTLS), nil
+			})
+		fallback <- struct {
+			conn *tls.Conn
+			err  error
+		}{conn, err}
+	}()
 
 	exchange := func(prefix string) {
 		t.Helper()
@@ -110,25 +123,25 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 	if err := stream.SetDeadline(time.Now().Add(200 * time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
-	for _, done := range []<-chan error{firstClient, firstServer} {
-		if err := <-done; !errors.Is(err, ErrPathIO) {
-			t.Fatalf("UDP loss: %v", err)
-		}
-	}
-
-	rawClient, rawServer := duplexTCPPair(t, deadline)
-	clientWire, serverWire := tls.Client(rawClient, clientTLS), tls.Server(rawServer, serverTLS)
+	serverWire := tls.Server(rawServer, serverTLS)
 	secondServer := make(chan error, 1)
 	go func() {
+		if err := <-firstServer; !errors.Is(err, ErrPathIO) {
+			secondServer <- err
+			_ = rawServer.Close()
+			return
+		}
 		resumed, path, err := TCPServer(server).AcceptPath(ctx, serverWire)
 		if err == nil {
 			err = registry.ServeDuplexPath(ctx, resumed, path, serverWire, window, time.Second)
 		}
 		secondServer <- err
 	}()
-	if resumed, err := OpenTCPPath(ctx, clientWire, &id); err != nil || resumed != id {
-		t.Fatalf("TCP resume: id=%x err=%v", resumed, err)
+	tcp := <-fallback
+	if tcp.err != nil || tcp.conn == nil {
+		t.Fatalf("automatic TCP resume: %v", tcp.err)
 	}
+	clientWire := tcp.conn
 	finalServer := make(chan error, 1)
 	go func() {
 		conn, err := listener.Accept(ctx)

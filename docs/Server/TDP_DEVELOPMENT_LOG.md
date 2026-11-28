@@ -253,3 +253,9 @@ Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. 
 Branch work/tdp, base 5b86dccee14fe257c63ad8eaa8b0269bf290daba. Added RunTCPUntilQUIC to run TCP duplex I/O concurrently with retrying QUIC recovery probes. On successful PROBE it signals the duplex loop to release TCP, waits for RELEASED, then sends RESUME over the probed connection using the original session ID. On TCP completion without release it cancels probing and closes any acquired QUIC connection.
 
 Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. Real-loopback duplex test keeps traffic on TCP while candidate dials fail, restores UDP, and verifies automatic return to QUIC, exact bytes in both directions and one backend dial. The test still drives initial detection and TCP fallback and supplies timing. CLI, repeated outage policy and continuous-load migration acceptance remain pending.
+
+## Client-initiated TCP resume after duplex QUIC failure
+
+Branch work/tdp, base 016d7ee70b2a3f574ff22284b04533ef3d5b5464. Added RunQUICUntilTCP to run an attached QUIC stream, detect transport I/O failure, and negotiate a TCP resume with the original session ID under a bounded context. Both client transition helpers now initiate RESUME in the duplex loopback test. That test verifies both payload directions and a single backend dial across the full cycle.
+
+Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The test still supplies the failure deadlines, serializes server detach and TCP accept, and starts the duplex stages individually. Runtime detection policy, repeated outages, continuous-load acceptance and CLI wiring remain pending.
