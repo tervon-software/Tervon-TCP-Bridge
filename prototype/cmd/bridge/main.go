@@ -32,6 +32,7 @@ var buildCommit = "unknown"
 type config struct {
 	Mode                string                      `json:"mode"`
 	Listen              string                      `json:"listen"`
+	RemoteAddress       string                      `json:"remote_address"`
 	RemoteURL           string                      `json:"remote_url"`
 	Service             string                      `json:"service"`
 	CertFile            string                      `json:"cert_file"`
@@ -76,7 +77,7 @@ func load(path string) (config, error) {
 	if c.Listen == "" || c.CertFile == "" || c.KeyFile == "" || c.CAFile == "" {
 		return c, fmt.Errorf("listen, cert_file, key_file and ca_file are required")
 	}
-	if c.Mode == "server" {
+	if c.Mode == "server" || c.Mode == "tdp-server" {
 		if c.MaxStreams <= 0 || len(c.Routes) == 0 || len(c.Authorized) == 0 {
 			return c, fmt.Errorf("server requires positive max_streams, routes and authorized fingerprints")
 		}
@@ -104,6 +105,14 @@ func load(path string) (config, error) {
 				}
 			}
 		}
+		if c.Mode == "tdp-server" && (len(c.Routes) != 1 || len(c.Routes[c.Service]) != 1) {
+			return c, fmt.Errorf("tdp-server requires exactly one route and backend for service")
+		}
+	} else if c.Mode == "tdp-client" {
+		host, port, err := net.SplitHostPort(c.RemoteAddress)
+		if err != nil || host == "" || port == "" || c.ServerName == "" || c.MaxLocalConnections <= 0 {
+			return c, fmt.Errorf("tdp-client requires remote_address (host:port), server_name and positive max_local_connections")
+		}
 	} else if c.Mode == "client" {
 		if c.MaxLocalConnections <= 0 || c.RemoteURL == "" || c.Service == "" || c.ServerName == "" {
 			return c, fmt.Errorf("client requires max_local_connections, remote_url, service and server_name")
@@ -113,7 +122,7 @@ func load(path string) (config, error) {
 			return c, fmt.Errorf("remote_url must be an HTTPS /v1/stream endpoint")
 		}
 	} else {
-		return c, fmt.Errorf("mode must be server or client")
+		return c, fmt.Errorf("mode must be server, client, tdp-server or tdp-client")
 	}
 	return c, nil
 }
@@ -144,7 +153,7 @@ func main() {
 	metrics := telemetry.New()
 	metrics.BuildVersion = buildVersion
 	metrics.BuildCommit = buildCommit
-	if c.Mode == "server" {
+	if c.Mode == "server" || c.Mode == "tdp-server" {
 		metrics.SetMaxSessions(c.MaxStreams)
 	} else {
 		metrics.SetMaxSessions(c.MaxLocalConnections)
@@ -169,6 +178,12 @@ func main() {
 		}()
 	}
 	defer stop()
+	if c.Mode == "tdp-client" || c.Mode == "tdp-server" {
+		if err := runTDP(ctx, c, cert, pool, metrics); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if c.Mode == "client" {
 		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, ServerName: c.ServerName, Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2"}}
 		cl := bridge.NewClient(tlsCfg, c.RemoteURL, c.Service)

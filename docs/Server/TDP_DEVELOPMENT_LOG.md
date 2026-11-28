@@ -289,3 +289,13 @@ Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. 
 Base e48c5cc49df4a48e7bb4e4fe6a09d3c8ac7105c9. Loopback mTLS test continuously writes in both directions across two UDP outages, checks full SHA-256 digests and retains one backend. Initial runs exposed release write timeouts and exceeded the original test deadline. The server now waits for the in-flight frame write before leaving the duplex loop on RELEASE, so cleanup does not invalidate an active TLS write. The fixture paces continuous writers and allows a 20-second test deadline.
 
 Linux amd64, Go 1.23.12: go test -race -count=10 ./tdp and go vet ./tdp passed on the final fixture. CLI integration and isolated CLI acceptance remain pending.
+
+## Experimental CLI modes and isolated acceptance
+
+Branch work/tdp, base 2e4d6b08d575e48ae3ec9d210d80ce9502548b2e. Added opt-in tdp-server and tdp-client in prototype/cmd/bridge/main.go and tdp.go. The server binds TCP and UDP to the same configured port, serves one service and backend, and enforces verified mTLS plus the service's configured certificate fingerprints. Configure listen, service, one entry in routes, authorized, max_streams, cert_file, key_file and ca_file. Optional metrics_listen uses the existing loopback-only listener and reports the TDP registry. The client configures listen, remote_address (host:port), server_name, max_local_connections, cert_file, key_file and ca_file. It opens new sessions on QUIC. HTTP/2 modes retain their existing behavior.
+
+The CLI uses a 64 KiB replay window, 3 s QUIC idle detection with 500 ms keepalive, a 20 s detach grace period, and bounded handshake and recovery attempts. These are experimental defaults. There is no production deployment or release in this step.
+
+Linux amd64, Go 1.23.12: go test -race -count=1 ./..., go vet ./..., go mod verify, go build -buildvcs=false and tests/homeserver/tdp-cli-accept.py passed. The test runs separate client/server binaries and a loopback proxy that drops only UDP. It verifies continuous TCP echo through QUIC-to-TCP-to-QUIC, full SHA-256 equality, one backend dial and both switch counters on /metrics/v1. The recorded final run delivered 4767744 bytes. The executor did not permit creating a network namespace; the test used loopback and ephemeral fixture ports. Homeserver namespace repeat is pending.
+
+To repeat on a host with namespace privileges, build from prototype with go build -o /absolute/path/bridge-tdp ./cmd/bridge, then run unshare --net -- sh -c 'ip link set lo up && exec python3 "$1" "$2"' sh /absolute/path/to/tests/homeserver/tdp-cli-accept.py /absolute/path/bridge-tdp.
