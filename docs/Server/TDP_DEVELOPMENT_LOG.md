@@ -241,3 +241,9 @@ Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. 
 Branch work/tdp, base 1804ffefa26af2b660891d3b6804c52c183390ea. RunDuplexWithRelease accepts a handoff signal. The loop stops requesting new source reads, finishes the in-flight write, sends RELEASE and keeps reading frames until RELEASED. Workers stop before returning ErrPathReleased; pending DATA stays in the same Transfer for replay. The duplex migration test now signals release through this interface in place of manually stopping the loop and writing and reading handoff frames.
 
 Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The test verifies both directions across QUIC-to-TCP-to-QUIC and one backend dial. The test still supplies the trigger, probe and negotiation; automated runtime scheduling and CLI integration remain pending.
+
+## Repeated QUIC recovery probes on a TCP session
+
+Branch work/tdp, base bf84089a310ebb9f150948211155d80d18465255. Added WaitQUICRecovery with caller-supplied retry interval and per-attempt deadline. It retries dial and authenticated PROBE without claiming the session, closes failed connections and returns the probed connection for possible resume. The loopback migration test injects a failed first dial, retries on real QUIC and checks that TCP still carries data in both directions before the release signal.
+
+Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The test still orchestrates migration and supplies the timing. Automatic live-session coordination and CLI wiring remain pending.

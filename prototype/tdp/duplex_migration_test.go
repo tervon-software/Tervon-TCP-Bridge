@@ -147,13 +147,20 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 		}
 		finalServer <- err
 	}()
-	recovered, err := quic.DialAddr(ctx, listener.Addr().String(), clientTLS, nil)
+	attempts := 0
+	recovered, err := WaitQUICRecovery(ctx, time.Millisecond, time.Second, func(attempt context.Context) (*quic.Conn, error) {
+		attempts++
+		if attempts == 1 {
+			return nil, io.ErrClosedPipe
+		}
+		return quic.DialAddr(attempt, listener.Addr().String(), clientTLS, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer recovered.CloseWithError(0, "")
-	if err := ProbeQUICPath(ctx, recovered); err != nil {
-		t.Fatal(err)
+	if attempts < 2 {
+		t.Fatal("recovery did not retry the failed dial")
 	}
 	exchange("TCP after QUIC probe")
 
