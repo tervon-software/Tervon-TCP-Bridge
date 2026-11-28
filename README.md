@@ -1,6 +1,8 @@
 # Tervon TCP Bridge
 
-**Защищённый TCP-мост между серверами через HTTPS/2**
+**Защищённый TCP-мост с HTTP/2 и режимом TDP для Android**
+
+**TDP:** [Описание, настройка сервера и Android, мониторинг](docs/TDP.ru.md). TDP переносит TCP-поток через QUIC и поддерживает переход на TCP при потере действующего пути QUIC.
 
 **TervonVPN DPI для Android 1.0.34 (ARM64):** [Скачать APK](https://github.com/tervon-software/Tervon-TCP-Bridge/releases/download/android-v1.0.34/tervonvpndpi-1.0.34%2B35.apk) · [Описание и установка](docs/ANDROID-v1.0.2.ru.md) · [Страница релиза](https://github.com/tervon-software/Tervon-TCP-Bridge/releases/tag/android-v1.0.34) · [SHA256](https://github.com/tervon-software/Tervon-TCP-Bridge/releases/download/android-v1.0.34/tervonvpndpi-1.0.34%2B35.apk.sha256).
 
