@@ -303,3 +303,13 @@ To repeat on a host with namespace privileges, build from prototype with go buil
 ## Homeserver CLI acceptance in isolated network namespace
 
 The operator built commit d07f30ca62948589717f405e6ed30b357cb790b8 with Go 1.25.5 on Linux amd64 and ran the CLI harness under unshare --net with loopback enabled. TDP_CLI_ACCEPTANCE=PASS. One backend dial, 4694016 echo bytes and matching SHA-256 2c3275274c842eca4e46b748accd74dcb19813806a802379fba5ff001f76751c. The local metrics endpoint reported quic_to_tcp_total=1, tcp_to_quic_total=1, two QUIC attachments and one TCP attachment. The injected loss caused a QUIC idle timeout; the final QUIC path closed normally. This is isolated CLI acceptance; no production rollout was performed.
+
+## Extended outage sequence: baseline FAIL
+
+The requested path sequence starts with TCP and includes intervals with neither path available (X). Interpreted consecutive X steps as continued simultaneous unavailability. Three isolated loopback checks used the CLI binary built for d07f30c (the current base changes documentation only), an echo backend, and local TCP/UDP proxies:
+
+- UDP blocked before OPEN, TCP proxy available: application EOF after the QUIC dial deadline, zero backend dials and no TDP attachment.
+- Active TCP after QUIC fallout, UDP still blocked: aborting the TCP proxy connection produced application EOF, one backend dial and no recovery.
+- Active QUIC, TCP proxy listener removed, then UDP blackholed: QUIC fallout attempted TCP, received connection refused, and produced application EOF with one backend dial.
+
+The checks reproduce three terminal outcomes on the current client. They do not constitute a pass of the requested full sequence. No production services or configuration were changed.
