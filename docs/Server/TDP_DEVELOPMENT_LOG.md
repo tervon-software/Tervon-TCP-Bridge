@@ -247,3 +247,9 @@ Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. 
 Branch work/tdp, base bf84089a310ebb9f150948211155d80d18465255. Added WaitQUICRecovery with caller-supplied retry interval and per-attempt deadline. It retries dial and authenticated PROBE without claiming the session, closes failed connections and returns the probed connection for possible resume. The loopback migration test injects a failed first dial, retries on real QUIC and checks that TCP still carries data in both directions before the release signal.
 
 Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The test still orchestrates migration and supplies the timing. Automatic live-session coordination and CLI wiring remain pending.
+
+## Automatic TCP release and QUIC resume after probe
+
+Branch work/tdp, base 5b86dccee14fe257c63ad8eaa8b0269bf290daba. Added RunTCPUntilQUIC to run TCP duplex I/O concurrently with retrying QUIC recovery probes. On successful PROBE it signals the duplex loop to release TCP, waits for RELEASED, then sends RESUME over the probed connection using the original session ID. On TCP completion without release it cancels probing and closes any acquired QUIC connection.
+
+Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. Real-loopback duplex test keeps traffic on TCP while candidate dials fail, restores UDP, and verifies automatic return to QUIC, exact bytes in both directions and one backend dial. The test still drives initial detection and TCP fallback and supplies timing. CLI, repeated outage policy and continuous-load migration acceptance remain pending.

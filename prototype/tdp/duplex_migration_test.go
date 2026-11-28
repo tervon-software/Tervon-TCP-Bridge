@@ -129,11 +129,6 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 	if resumed, err := OpenTCPPath(ctx, clientWire, &id); err != nil || resumed != id {
 		t.Fatalf("TCP resume: id=%x err=%v", resumed, err)
 	}
-	secondClient := make(chan error, 1)
-	releaseTCP := make(chan struct{})
-	go func() { secondClient <- RunDuplexWithRelease(ctx, clientWire, local, transfer, releaseTCP) }()
-	exchange("TCP")
-	link.drop.Store(false)
 	finalServer := make(chan error, 1)
 	go func() {
 		conn, err := listener.Accept(ctx)
@@ -147,34 +142,48 @@ func TestDuplexReturnsToQUICAfterUDPLoss(t *testing.T) {
 		}
 		finalServer <- err
 	}()
-	attempts := 0
-	recovered, err := WaitQUICRecovery(ctx, time.Millisecond, time.Second, func(attempt context.Context) (*quic.Conn, error) {
-		attempts++
-		if attempts == 1 {
-			return nil, io.ErrClosedPipe
-		}
-		return quic.DialAddr(attempt, listener.Addr().String(), clientTLS, nil)
-	})
-	if err != nil {
-		t.Fatal(err)
+	type recoveryResult struct {
+		conn *quic.Conn
+		wire *quic.Stream
+		err  error
 	}
-	defer recovered.CloseWithError(0, "")
-	if attempts < 2 {
+	recovery := make(chan recoveryResult, 1)
+	firstAttempt := make(chan struct{})
+	var attempts atomic.Int32
+	go func() {
+		conn, wire, err := RunTCPUntilQUIC(ctx, id, clientWire, local, transfer,
+			time.Millisecond, time.Second, func(attempt context.Context) (*quic.Conn, error) {
+				if attempts.Add(1) == 1 {
+					defer close(firstAttempt)
+					return nil, io.ErrClosedPipe
+				}
+				if link.drop.Load() {
+					return nil, io.ErrClosedPipe
+				}
+				return quic.DialAddr(attempt, listener.Addr().String(), clientTLS, nil)
+			},
+		)
+		recovery <- recoveryResult{conn, wire, err}
+	}()
+	select {
+	case <-firstAttempt:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	exchange("TCP during failed QUIC recovery")
+	link.drop.Store(false)
+	recovered := <-recovery
+	if recovered.err != nil || recovered.conn == nil || recovered.wire == nil {
+		t.Fatalf("QUIC recovery: %v", recovered.err)
+	}
+	defer recovered.conn.CloseWithError(0, "")
+	if attempts.Load() < 2 {
 		t.Fatal("recovery did not retry the failed dial")
-	}
-	exchange("TCP after QUIC probe")
-
-	close(releaseTCP)
-	if err := <-secondClient; !errors.Is(err, ErrPathReleased) {
-		t.Fatalf("release TCP duplex: %v", err)
 	}
 	if err := <-secondServer; err != nil {
 		t.Fatal(err)
 	}
-	finalWire, resumed, err := OpenQUICPath(ctx, recovered, &id)
-	if err != nil || resumed != id {
-		t.Fatalf("QUIC resume: id=%x err=%v", resumed, err)
-	}
+	finalWire := recovered.wire
 	finalClient := make(chan error, 1)
 	go func() { finalClient <- RunDuplex(ctx, finalWire, local, transfer) }()
 	exchange("QUIC after TCP")
