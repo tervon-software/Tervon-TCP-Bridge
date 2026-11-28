@@ -355,3 +355,7 @@ Full Go race suite and go vet passed. Isolated Linux QUIC → TCP → QUIC test 
 ## Live Android TDP failover
 
 The operator dropped inbound UDP on the test listener (18444) for ten seconds. The temporary rule counted 152 dropped datagrams. Android telemetry showed six QUIC-to-TCP and six TCP-to-QUIC switches, six planned TCP closures, four active QUIC attachments and no active TCP attachments after recovery. The operator reported that the existing download resumed after a pause of about five seconds. Live transport switch and download resumption passed. Final file checksum and precise failover duration were not measured in this run.
+
+## TDP client traffic monitoring
+
+The client counts payload bytes at the local TCP socket, outside transport replay. The application patch restores the traffic graph and reads active TDP path counts in the topology card. Go race tests, go vet and isolated Linux migration passed: client upload and download totals both matched 4,644,864 echo bytes, SHA-256 matched, and there was one backend dial. Android ARM64 candidate SHA-256 `494b0fe881982f6d1dfd472d1bba226a998adc1aeeaca885a7f6b05f7f0f98b0`. APK and device verification are pending. The code changes remain in local patches. Live server unchanged, pending production TDP route selection and shared Registrar policy integration.
