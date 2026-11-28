@@ -283,3 +283,9 @@ Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. 
 Branch work/tdp, base 2f9f607bd1a8cc986ba75ac0777cce80a8d32fce. The loopback test now runs two UDP blackholes through independent TCP and QUIC listeners and a single client session. It verifies byte integrity at checkpoints on each transport, two switches per direction, two planned TCP releases, FIN/EOF, and one backend dial.
 
 Linux amd64, Go 1.23.12: go test -race -count=15 ./tdp and go vet ./tdp passed. The fixture controls outage timing and checks payload at transport checkpoints. Continuous-load acceptance and CLI integration remain pending.
+
+## Continuous duplex load across repeated UDP outages
+
+Base e48c5cc49df4a48e7bb4e4fe6a09d3c8ac7105c9. Loopback mTLS test continuously writes in both directions across two UDP outages, checks full SHA-256 digests and retains one backend. Initial runs exposed release write timeouts and exceeded the original test deadline. The server now waits for the in-flight frame write before leaving the duplex loop on RELEASE, so cleanup does not invalidate an active TLS write. The fixture paces continuous writers and allows a 20-second test deadline.
+
+Linux amd64, Go 1.23.12: go test -race -count=10 ./tdp and go vet ./tdp passed on the final fixture. CLI integration and isolated CLI acceptance remain pending.

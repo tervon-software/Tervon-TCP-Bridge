@@ -1,8 +1,8 @@
 package tdp
 
 import (
-	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"errors"
 	"io"
@@ -15,7 +15,7 @@ import (
 )
 
 func TestDuplexReturnsToQUICAfterRepeatedUDPLoss(t *testing.T) {
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	app, local := duplexTCPPair(t, deadline)
@@ -142,25 +142,75 @@ func TestDuplexReturnsToQUICAfterRepeatedUDPLoss(t *testing.T) {
 		clientDone <- clientResult{conn, err}
 	}()
 
-	exchange := func(prefix string) {
-		t.Helper()
-		for _, direction := range []struct {
-			from, to net.Conn
-			payload  []byte
-		}{
-			{app, remote, bytes.Repeat([]byte(prefix+" upload"), 250)},
-			{remote, app, bytes.Repeat([]byte(prefix+" download"), 250)},
-		} {
-			if _, err := io.Copy(direction.from, bytes.NewReader(direction.payload)); err != nil {
-				t.Fatal(err)
+	type digest struct {
+		sum [32]byte
+		err error
+	}
+	stopTraffic := make(chan struct{})
+	var uploaded, downloaded atomic.Int64
+	startTraffic := func(from, to *net.TCPConn, seed byte, delivered *atomic.Int64) (<-chan digest, <-chan digest) {
+		sent, received := make(chan digest, 1), make(chan digest, 1)
+		go func() {
+			hash := sha256.New()
+			var data [997]byte
+			for {
+				select {
+				case <-stopTraffic:
+					sent <- digest{[32]byte(hash.Sum(nil)), from.CloseWrite()}
+					return
+				case <-ctx.Done():
+					sent <- digest{err: ctx.Err()}
+					return
+				default:
+				}
+				for i := range data {
+					seed = seed*33 + byte(i) + 1
+					data[i] = seed
+				}
+				n, err := from.Write(data[:])
+				time.Sleep(time.Millisecond)
+				_, _ = hash.Write(data[:n])
+				if err != nil {
+					sent <- digest{err: err}
+					return
+				}
 			}
-			got := make([]byte, len(direction.payload))
-			if _, err := io.ReadFull(direction.to, got); err != nil || !bytes.Equal(got, direction.payload) {
-				t.Fatalf("%s: data mismatch, err=%v", prefix, err)
+		}()
+		go func() {
+			hash := sha256.New()
+			var data [4096]byte
+			for {
+				n, err := to.Read(data[:])
+				_, _ = hash.Write(data[:n])
+				delivered.Add(int64(n))
+				if err == io.EOF {
+					received <- digest{sum: [32]byte(hash.Sum(nil))}
+					return
+				}
+				if err != nil {
+					received <- digest{err: err}
+					return
+				}
+			}
+		}()
+		return sent, received
+	}
+	upSent, upReceived := startTraffic(app, remote, 1, &uploaded)
+	downSent, downReceived := startTraffic(remote, app, 2, &downloaded)
+	waitForTraffic := func() {
+		t.Helper()
+		wantUp, wantDown := uploaded.Load()+8192, downloaded.Load()+8192
+		ticker := time.NewTicker(time.Millisecond)
+		defer ticker.Stop()
+		for uploaded.Load() < wantUp || downloaded.Load() < wantDown {
+			select {
+			case <-ticker.C:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
 			}
 		}
 	}
-	exchange("initial QUIC")
+	waitForTraffic()
 	for range outages {
 		link.drop.Store(true)
 		select {
@@ -168,7 +218,7 @@ func TestDuplexReturnsToQUICAfterRepeatedUDPLoss(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		exchange("TCP during UDP outage")
+		waitForTraffic()
 		link.drop.Store(false)
 		var idle *quic.IdleTimeoutError
 		if err := <-quicResults; !errors.Is(err, ErrPathIO) || !errors.As(err, &idle) {
@@ -181,14 +231,10 @@ func TestDuplexReturnsToQUICAfterRepeatedUDPLoss(t *testing.T) {
 		case <-failedProbe:
 		default:
 		}
-		exchange("recovered QUIC")
+		waitForTraffic()
 	}
 
-	for _, conn := range []*net.TCPConn{app, remote} {
-		if err := conn.CloseWrite(); err != nil {
-			t.Fatal(err)
-		}
-	}
+	close(stopTraffic)
 	result := <-clientDone
 	if result.conn != nil {
 		defer result.conn.CloseWithError(0, "")
@@ -202,9 +248,10 @@ func TestDuplexReturnsToQUICAfterRepeatedUDPLoss(t *testing.T) {
 	if attempts.Load() < 2*outages {
 		t.Fatal("recovery did not retry the failed dial")
 	}
-	for _, conn := range []*net.TCPConn{app, remote} {
-		if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
-			t.Fatalf("expected EOF without trailing bytes: %v", err)
+	for _, direction := range [][2]<-chan digest{{upSent, upReceived}, {downSent, downReceived}} {
+		sent, received := <-direction[0], <-direction[1]
+		if sent.err != nil || received.err != nil || sent.sum != received.sum {
+			t.Fatalf("stream digest mismatch: sent=%+v received=%+v", sent, received)
 		}
 	}
 	if stats := registry.PathStatsSnapshot(); dials.Load() != 1 || stats.QUICToTCP != outages || stats.TCPToQUIC != outages ||

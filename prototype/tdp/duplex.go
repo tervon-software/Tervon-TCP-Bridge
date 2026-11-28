@@ -234,6 +234,18 @@ func driveDuplex(ctx context.Context, local net.Conn, transfer *Transfer,
 				return ErrPathReleased
 			}
 			if allowRelease && in.frame.Kind == ReleaseFrame {
+				// Cutting an in-flight TLS write with a deadline can
+				// permanently invalidate the wire before RELEASED.
+				if writing {
+					select {
+					case err := <-written:
+						if err != nil {
+							return &pathFailure{reason: PathCloseTransportWrite, err: err}
+						}
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
 				return errPeerRelease
 			}
 			reply, err := transfer.Handle(local, in.frame)
