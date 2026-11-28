@@ -317,3 +317,15 @@ The checks reproduce three terminal outcomes on the current client. They do not 
 ## Single-transport outage in CLI acceptance
 
 With X(TCP) the TCP proxy listener was removed while QUIC was carrying data. The test required another 65536 echo bytes with one QUIC attachment and zero TCP attachments. It then restored TCP, applied X(QUIC), observed fallback to TCP and returned to QUIC. Loopback run: X_TCP_ACTIVE_QUIC=PASS and TDP_CLI_ACCEPTANCE=PASS, 4849664 echo bytes, matching SHA-256 25de55f6eae6e2f648a19043e898bcf4036e57b56ead0938c9082abedf1608b1, one backend dial and one switch in each direction. Starting a fresh session on TCP when QUIC is unavailable remains unsupported and was reproduced separately.
+
+## 1.0.2-TDP build verification
+
+Source: `work/tdp` at `5a1b8106235aa6a39259583daff73be9b46dd640`. Built with Go 1.23.12, CGO disabled, for Linux amd64 and Android arm64. The Android executable is packaged as `libtervonbridge.so` (AArch64 PIE, Android linker).
+
+Module verification, the full Go race suite, and go vet passed. The isolated Linux CLI acceptance test passed QUIC → TCP → QUIC with one backend dial and a matching SHA-256 for 4,685,824 bytes.
+
+Build SHA-256:
+- Linux amd64: `feaf9dc95ef01d077215029ad5c942feb9a0f2e10635c52368eb46faa712c41d`.
+- Android arm64: `658cbf7cdd14d77ebc9956d7e84dc3be398c38fabb8dea9621c663ec7b415bfc`.
+
+Android device acceptance and TDP configuration in TervonVPN remain pending. These are build artifacts.
