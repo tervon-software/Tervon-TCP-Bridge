@@ -143,6 +143,15 @@ async def main():
             up, down = asyncio.create_task(upload()), asyncio.create_task(download())
             try:
                 await until(lambda data: data["tdp"]["quic_udp"]["opened_total"] == 1 and received_bytes > 0)
+                tcp.close()
+                await tcp.wait_closed()
+                before = received_bytes
+                await until(lambda data: received_bytes >= before + 65536)
+                check = (await snapshot())["tdp"]
+                if check["quic_udp"]["opened_total"] != 1 or check["tcp"]["opened_total"] != 0:
+                    raise RuntimeError("inactive TCP loss changed active QUIC path")
+                print("X_TCP_ACTIVE_QUIC=PASS")
+                tcp = await asyncio.start_server(proxy_tcp, "127.0.0.1", bridge_port)
                 gate.blocked = True
                 await until(lambda data: data["tdp"]["quic_to_tcp_total"] == 1)
                 before = received_bytes
