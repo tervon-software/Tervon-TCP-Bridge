@@ -341,3 +341,7 @@ Candidate SHA-256:
 - Android arm64: `40f4baa7efa113eed396229daa3752b6b15de881bb04e4b12f7b2b73aa0c5e0d`.
 
 This entry records candidate verification. The combined source trees are staged locally. No release assets or production services were changed. The separate experimental tdp-server mode still uses a single static route and ACL. Dynamic M6 updates were verified in ordinary server mode.
+
+## Homeserver M6 cutover
+
+The operator reported CUTOVER=PASS after verifying the running Linux candidate hash and a fresh exact M6 policy ACK (`689992c5423c8b08675951b1cff16a88c01fd836530ee984cf793593a3bb7dc6`). The operator then reconnected Bridge on the rebuilt Android APK and confirmed it worked. This verifies the live M6 reconnect. Android TDP transport switching remains untested.
