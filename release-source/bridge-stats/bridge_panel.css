@@ -1,0 +1,7 @@
+/* Bridge-specific spacing only. Typography, colors, cards and navigation
+   come from the existing /static/style.css and /static/monitor-theme.css. */
+.tb-panel .panel { margin-bottom: 1.5rem; }
+.tb-panel .tb-meta,.tb-panel .tb-footnote { color: var(--text-muted); font-size: .875rem; }
+.tb-panel .tb-meta { margin-top: .5rem; }
+.tb-panel .stats-grid .number { font-size: clamp(1rem, 1.9vw, 1.65rem); overflow-wrap: anywhere; }
+.tb-panel .tb-footnote { padding-bottom: 1rem; }

@@ -1,0 +1,54 @@
+<!-- Bridge metrics from Homeserver and Finserver; no fake role-specific cards. -->
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/monitor-theme.css?v=20261020-1">
+<div class="container">
+<nav class="site-nav" aria-label="Навигация мониторинга">
+<a href="/health">Сервер</a>
+<a href="/inventory">ПО и службы</a>
+<a href="/sensors">Датчики защиты</a>
+<a href="/all">Блокировки</a>
+<a href="/blacklist">Чёрный список</a>
+<a href="/crowdsec">Защита</a>
+<a href="/ai-prosecutor">AI-Prosecutor</a>
+<a href="/infrastructure/">Инфраструктура</a>
+<a href="/dns">DNS</a>
+<a href="/">Обзор</a>
+<a href="/bridge/" class="active" aria-current="page">TCP Bridge</a>
+<a href="/admin/">Admin</a>
+</nav>
+<main id="tb-panel" class="tb-panel">
+  <h1 class="page-title">Tervon TCP Bridge</h1>
+  <div class="panel">
+    <p id="tb-status" role="status" aria-live="polite">Статистика загружается…</p>
+    <p class="tb-meta">Обновлено: <time id="tb-updated">—</time></p>
+  </div>
+  <h2>Homeserver — Encapsulator</h2>
+  <div class="stats-grid">
+    <div class="stat-card"><div class="number" id="tb-sessions-active">—</div><div class="label">Активные TCP-сессии</div></div>
+    <div class="stat-card"><div class="number" id="tb-sessions-counts">—</div><div class="label">Начато / завершено / отклонено</div></div>
+    <div class="stat-card"><div class="number" id="tb-bytes">—</div><div class="label">Полезный трафик ↑ / ↓</div></div>
+    <div class="stat-card"><div class="number" id="tb-runtime">—</div><div class="label">Uptime / goroutines / память</div></div>
+    <div class="stat-card"><div class="number" id="tb-adaptation">—</div><div class="label">Padding / Jitter</div></div>
+    <div class="stat-card"><div class="number" id="tb-padding-bytes">—</div><div class="label">PAD ↑ / ↓ (байты)</div></div>
+    <div class="stat-card"><div class="number" id="tb-padding-overhead">—</div><div class="label">PAD wire overhead ↑ / ↓</div></div>
+    <div class="stat-card"><div class="number" id="tb-padding-direction">—</div><div class="label">Padding ↑ / ↓: состояние направлений</div></div>
+    <div class="stat-card"><div class="number" id="tb-padding-activity">—</div><div class="label">PAD ↑ / ↓: кадров и переходов</div></div>
+    <div class="stat-card"><div class="number" id="tb-jitter-delays">—</div><div class="label">Jitter ↑ / ↓: кадров и задержки, мс</div></div>
+    <div class="stat-card"><div class="number" id="tb-errors">—</div><div class="label">Ошибки (суммарно)</div></div>
+  </div>
+  <h2>Finserver — Decapsulator</h2>
+  <div class="panel"><p id="tb-fin-status" role="status">Источник Finserver не подключён</p></div>
+  <div class="stats-grid">
+    <div class="stat-card"><div class="number" id="tb-fin-active">—</div><div class="label">Активные TCP-сессии</div></div>
+    <div class="stat-card"><div class="number" id="tb-fin-bytes">—</div><div class="label">Полезный трафик ↑ / ↓</div></div>
+    <div class="stat-card"><div class="number" id="tb-fin-pad">—</div><div class="label">PAD ↑ / ↓: кадров</div></div>
+    <div class="stat-card"><div class="number" id="tb-fin-overhead">—</div><div class="label">PAD wire overhead ↑ / ↓</div></div>
+    <div class="stat-card"><div class="number" id="tb-fin-jitter">—</div><div class="label">Jitter ↑ / ↓: кадров и задержки, мс</div></div>
+    <div class="stat-card"><div class="number" id="tb-fin-adaptation">—</div><div class="label">Padding / Jitter</div></div>
+    <div class="stat-card"><div class="number" id="tb-fin-backend">—</div><div class="label">Backend dial: успешно / ошибок</div></div>
+    <div class="stat-card"><div class="number" id="tb-fin-latency">—</div><div class="label">Время подключения p50 / p95 / p99, мс (выборка)</div></div>
+    <div class="stat-card"><div class="number" id="tb-fin-tls">—</div><div class="label">TLS 1.3 / HTTP/2 / mTLS: запросы</div></div>
+  </div>
+  <p class="tb-footnote">Агрегированные метрики обоих узлов, без адресов клиентов и конфигурации. Finserver передаёт показатели только через закрытый SSH-канал. Полезные байты не равны сетевому трафику.</p>
+</main>
+</div>
