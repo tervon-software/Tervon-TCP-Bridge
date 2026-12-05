@@ -295,9 +295,15 @@ type Client struct {
 // streaming request/response bodies without an absolute timeout. A blanket
 // http.Client.Timeout or transport ReadTimeout would break valid long-lived VPN
 // sessions. Cancellation is instead owned by HandleContext.
-func NewClient(tlsConfig *tls.Config, url, service string) *Client {
-	// Fail before sending any VPN payload, not just after reading response
-	// headers. Clone to avoid silently rewriting the caller's TLS settings.
+func NewClient(tlsConfig *tls.Config, url, service string, desync ...DPIEngineConfig) *Client {
+	var cfg DPIEngineConfig
+	if len(desync) > 0 {
+		cfg = desync[0]
+	}
+	if cfg.Technique == "" {
+		cfg.Technique = TechFakeTTL
+	}
+
 	secureTLS := &tls.Config{}
 	if tlsConfig != nil {
 		secureTLS = tlsConfig.Clone()
@@ -314,11 +320,28 @@ func NewClient(tlsConfig *tls.Config, url, service string) *Client {
 		ResponseHeaderTimeout: 15 * time.Second,
 		MaxResponseHeaderBytes: 32 << 10,
 	}
-	// net/http may support HTTP/1.1 fallback even with an h2-preferred TLS
-	// config. Enforce ALPN before net/http can write request headers or VPN
-	// bytes. tls.Dialer handles all TLS cryptography and certificate checks.
-	// When DialTLSContext is supplied, net/http does not apply its own
-	// TLSHandshakeTimeout; enforce the same configured bound explicitly.
+
+	var dpiDialer *DPIAwareDialer
+	if cfg.Technique != "none" && cfg.Technique != "off" && cfg.Technique != "disabled" {
+		if cfg.FakeSNI == "" {
+			cfg.FakeSNI = "gosuslugi.ru"
+		}
+		if cfg.FakeTTL <= 0 {
+			cfg.FakeTTL = 4
+		}
+		if cfg.SplitPos <= 0 {
+			cfg.SplitPos = 2
+		}
+		if cfg.DelayBetweenMs <= 0 {
+			cfg.DelayBetweenMs = 5
+		}
+		dpiDialer = &DPIAwareDialer{
+			BaseDialer:     &net.Dialer{Timeout: 10 * time.Second},
+			DesyncConfig:   cfg,
+			Desynchronizer: NewDesynchronizer(cfg),
+		}
+	}
+
 	tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		timeout := tr.TLSHandshakeTimeout
 		if timeout <= 0 {
@@ -326,29 +349,33 @@ func NewClient(tlsConfig *tls.Config, url, service string) *Client {
 		}
 		handshakeCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		dialer := &tls.Dialer{
-			NetDialer: &net.Dialer{Timeout: timeout},
-			Config: secureTLS,
+
+		var rawConn net.Conn
+		var err error
+		if dpiDialer != nil {
+			rawConn, err = dpiDialer.DialContext(handshakeCtx, network, addr)
+		} else {
+			rawConn = (&net.Dialer{Timeout: timeout}).DialContext(handshakeCtx, network, addr)
 		}
-		conn, err := dialer.DialContext(handshakeCtx, network, addr)
 		if err != nil {
 			return nil, err
 		}
-		secured, ok := conn.(*tls.Conn)
-		if !ok {
-			_ = conn.Close()
-			return nil, fmt.Errorf("TLS connection required")
+
+		tlsConn := tls.Client(rawConn, secureTLS)
+		if err := tlsConn.HandshakeContext(handshakeCtx); err != nil {
+			_ = rawConn.Close()
+			return nil, err
 		}
-		state := secured.ConnectionState()
+
+		state := tlsConn.ConnectionState()
 		if state.Version != tls.VersionTLS13 || state.NegotiatedProtocol != "h2" {
-			_ = secured.Close()
+			_ = tlsConn.Close()
 			return nil, fmt.Errorf("TLS 1.3 with h2 ALPN required before request")
 		}
-		return secured, nil
+		return tlsConn, nil
 	}
 	return &Client{HTTP: &http.Client{Transport: tr}, URL: url, Service: service}
 }
-
 func (cl *Client) Handle(c net.Conn) error {
 	return cl.HandleContext(context.Background(), c)
 }
