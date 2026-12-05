@@ -30,6 +30,10 @@ var buildVersion = "dev"
 var buildCommit = "unknown"
 
 type config struct {
+	DPISplitPos         int                         `json:"dpi_split_pos,omitempty"`
+	DPIFakeTTL          int                         `json:"dpi_fake_ttl,omitempty"`
+	DPIFakeSNI          string                      `json:"dpi_fake_sni,omitempty"`
+	DPITechnique        string                      `json:"dpi_technique,omitempty"`
 	Mode                string                      `json:"mode"`
 	Listen              string                      `json:"listen"`
 	RemoteAddress       string                      `json:"remote_address"`
@@ -186,7 +190,14 @@ func main() {
 	}
 	if c.Mode == "client" {
 		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, ServerName: c.ServerName, Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2"}}
-		cl := bridge.NewClient(tlsCfg, c.RemoteURL, c.Service)
+		
+		dpiCfg := bridge.DPIEngineConfig{
+			Technique: bridge.DesyncTechnique(c.DPITechnique),
+			FakeSNI:   c.DPIFakeSNI,
+			FakeTTL:   c.DPIFakeTTL,
+			SplitPos:  c.DPISplitPos,
+		}
+		cl := bridge.NewClient(tlsCfg, c.RemoteURL, c.Service, dpiCfg)
 		cl.MaxLocalConnections = c.MaxLocalConnections
 		cl.Metrics = metrics
 		if err := cl.ListenAndServe(ctx, c.Listen); err != nil {
