@@ -19,14 +19,12 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"reflect"
 	"syscall"
 	"time"
 
 	bridge "tervon-tcp-bridge"
 	"tervon-tcp-bridge/jitter"
 	"tervon-tcp-bridge/padding"
-	"tervon-tcp-bridge/tdp"
 	"tervon-tcp-bridge/telemetry"
 )
 
@@ -34,7 +32,7 @@ var buildVersion = "dev"
 var buildCommit = "unknown"
 
 type config struct {
-	// Параметры десинхронизации DPI / ТСПУ
+	// РџР°СЂР°РјРµС‚СЂС‹ РґРµСЃРёРЅС…СЂРѕРЅРёР·Р°С†РёРё DPI / РўРЎРџРЈ
 	DPISplitPos         int                         `json:"dpi_split_pos,omitempty"`
 	DPIFakeTTL          int                         `json:"dpi_fake_ttl,omitempty"`
 	DPIFakeSNI          string                      `json:"dpi_fake_sni,omitempty"`
@@ -234,7 +232,6 @@ func main() {
 	if c.Mode == "client" {
 		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, ServerName: c.ServerName, Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2"}}
 		
-		// Передаем настройки десинхронизации в NewClient
 		dpiCfg := bridge.DPIEngineConfig{
 			Technique: bridge.DesyncTechnique(c.DPITechnique),
 			FakeSNI:   c.DPIFakeSNI,
@@ -298,13 +295,6 @@ func main() {
 	metrics.SetReady(true)
 	defer metrics.SetReady(false)
 	go func() { errs <- srv.ServeTLS(ln, "", "") }()
-	if c.TDPListen != "" {
-		tdpStop, err := runServerTDP(ctx, c, cert, pool, metrics, handler)
-		if err != nil {
-			log.Fatalf("tdp listener failed: %v", err)
-		}
-		defer tdpStop()
-	}
 	select {
 	case err := <-errs:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -319,94 +309,3 @@ func main() {
 		}
 	}
 }
-
-func runTDP(ctx context.Context, c config, cert tls.Certificate, pool *x509.CertPool, metrics *telemetry.Registry) error {
-	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, RootCAs: pool, ClientCAs: pool, NextProtos: []string{"tdp-v1"}}
-	if c.Mode == "tdp-server" {
-		tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
-		authorized := make(map[[32]byte]map[string]bool)
-		for raw, services := range c.Authorized {
-			b, err := hex.DecodeString(raw)
-			if err != nil || len(b) != sha256.Size {
-				return fmt.Errorf("invalid certificate fingerprint: %q", raw)
-			}
-			var id [32]byte
-			copy(id[:], b)
-			authorized[id] = make(map[string]bool)
-			for _, service := range services {
-				authorized[id][service] = true
-			}
-		}
-		srv := &tdp.Server{
-			Listen:             c.Listen,
-			TLS:                tlsCfg,
-			Routes:             c.Routes,
-			AuthorizedServices: authorized,
-			Metrics:            metrics,
-			MaxSessions:        c.MaxStreams,
-		}
-		return srv.ListenAndServe(ctx)
-	}
-	tlsCfg.ServerName = c.ServerName
-	cl := &tdp.Client{
-		Listen:              c.Listen,
-		RemoteAddress:       c.RemoteAddress,
-		ServerName:          c.ServerName,
-		Service:             c.Service,
-		TLS:                 tlsCfg,
-		Metrics:             metrics,
-		MaxLocalConnections: c.MaxLocalConnections,
-	}
-	return cl.ListenAndServe(ctx)
-}
-
-func runServerTDP(ctx context.Context, c config, cert tls.Certificate, pool *x509.CertPool, metrics *telemetry.Registry, handler *bridge.Server) (func(), error) {
-	tlsCfg := &tls.Config{
-		MinVersion:   tls.VersionTLS13,
-		Certificates: []tls.Certificate{cert},
-		ClientAuth:   tls.RequireAndVerifyClientCert,
-		ClientCAs:    pool,
-		NextProtos:   []string{"tdp-v1"},
-	}
-	lookup := handler.PolicyLookup
-	if lookup == nil {
-		routesCopy := make(map[string][]bridge.Backend, len(handler.Routes))
-		for k, v := range handler.Routes {
-			routesCopy[k] = append([]bridge.Backend(nil), v...)
-		}
-		authCopy := make(map[[32]byte]map[string]bool, len(handler.AuthorizedServices))
-		for k, v := range handler.AuthorizedServices {
-			m := make(map[string]bool, len(v))
-			for service, ok := range v {
-				m[service] = ok
-			}
-			authCopy[k] = m
-		}
-		lookup = func(fp [32]byte, service string) ([]bridge.Backend, bool) {
-			if !authCopy[fp][service] {
-				return nil, false
-			}
-			b := routesCopy[service]
-			if len(b) == 0 {
-				return nil, false
-			}
-			return b, true
-		}
-	}
-	srv := &tdp.Server{
-		Listen:       c.TDPListen,
-		TLS:          tlsCfg,
-		PolicyLookup: lookup,
-		Metrics:      metrics,
-		MaxSessions:  handler.MaxConcurrent,
-		RoutePort:    c.TDPRoutePort,
-	}
-	tdpCtx, cancel := context.WithCancel(ctx)
-	errCh := make(chan error, 1)
-	go func() { errCh <- srv.ListenAndServe(tdpCtx) }()
-	return func() {
-		cancel()
-		<-errCh
-	}, nil
-}
-
