@@ -170,8 +170,27 @@ type Client struct {
 }
 
 func NewClient(tlsConfig *tls.Config, url, service string) *Client {
-	tr := &http.Transport{TLSClientConfig: tlsConfig, ForceAttemptHTTP2: true, MaxIdleConnsPerHost: 32}
-	return &Client{HTTP: &http.Client{Transport: tr}, URL: url, Service: service}
+desyncCfg := DPIEngineConfig{
+Technique: TechFakeTTL,
+FakeSNI: "gosuslugi.ru",
+FakeTTL: 4,
+SplitPos: 2,
+DelayBetweenMs: 5,
+Verbose: false,
+}
+dialer := &DPIAwareDialer{
+BaseDialer: &net.Dialer{Timeout: 10 * time.Second},
+DesyncConfig: desyncCfg,
+Desynchronizer: NewDesynchronizer(desyncCfg),
+}
+
+tr := &http.Transport{
+TLSClientConfig: tlsConfig,
+ForceAttemptHTTP2: true,
+MaxIdleConnsPerHost: 32,
+DialContext: dialer.DialContext,
+}
+return &Client{HTTP: &http.Client{Transport: tr}, URL: url, Service: service}
 }
 
 func (cl *Client) Handle(c net.Conn) error {
