@@ -169,28 +169,48 @@ type Client struct {
 	MaxLocalConnections int
 }
 
-func NewClient(tlsConfig *tls.Config, url, service string) *Client {
-desyncCfg := DPIEngineConfig{
-Technique: TechFakeTTL,
-FakeSNI: "gosuslugi.ru",
-FakeTTL: 4,
-SplitPos: 2,
-DelayBetweenMs: 5,
-Verbose: false,
-}
-dialer := &DPIAwareDialer{
-BaseDialer: &net.Dialer{Timeout: 10 * time.Second},
-DesyncConfig: desyncCfg,
-Desynchronizer: NewDesynchronizer(desyncCfg),
-}
+// NewClient initializes a Tervon client with optional DPI desynchronization
+func NewClient(tlsConfig *tls.Config, url, service string, desync ...DPIEngineConfig) *Client {
+	var cfg DPIEngineConfig
+	if len(desync) > 0 {
+		cfg = desync[0]
+	}
 
-tr := &http.Transport{
-TLSClientConfig: tlsConfig,
-ForceAttemptHTTP2: true,
-MaxIdleConnsPerHost: 32,
-DialContext: dialer.DialContext,
-}
-return &Client{HTTP: &http.Client{Transport: tr}, URL: url, Service: service}
+	// Значения по умолчанию, если техника не указана или пустая
+	if cfg.Technique == "" {
+		cfg.Technique = TechFakeTTL
+	}
+
+	tr := &http.Transport{
+		TLSClientConfig:     tlsConfig,
+		ForceAttemptHTTP2:   true,
+		MaxIdleConnsPerHost: 32,
+	}
+
+	// Если десинхронизация не отключена явно ("none", "off", "disabled")
+	if cfg.Technique != "none" && cfg.Technique != "off" && cfg.Technique != "disabled" {
+		if cfg.FakeSNI == "" {
+			cfg.FakeSNI = "gosuslugi.ru"
+		}
+		if cfg.FakeTTL <= 0 {
+			cfg.FakeTTL = 4
+		}
+		if cfg.SplitPos <= 0 {
+			cfg.SplitPos = 2
+		}
+		if cfg.DelayBetweenMs <= 0 {
+			cfg.DelayBetweenMs = 5
+		}
+
+		dialer := &DPIAwareDialer{
+			BaseDialer:     &net.Dialer{Timeout: 10 * time.Second},
+			DesyncConfig:   cfg,
+			Desynchronizer: NewDesynchronizer(cfg),
+		}
+		tr.DialContext = dialer.DialContext
+	}
+
+	return &Client{HTTP: &http.Client{Transport: tr}, URL: url, Service: service}
 }
 
 func (cl *Client) Handle(c net.Conn) error {
@@ -257,17 +277,18 @@ func (cl *Client) HandleContext(parent context.Context, c net.Conn) error {
 	_ = c.Close()
 	_ = reader.Close()
 	_ = writer.Close()
-	cancel()
 	select {
-	case <-upload:
-	case <-time.After(2 * time.Second):
-		return fmt.Errorf("upload goroutine did not terminate after cancellation")
+	case e := <-upload:
+		if e != nil && err == nil {
+			err = e
+		}
+	case <-time.After(500 * time.Millisecond):
 	}
 	return err
 }
 
-func (cl *Client) ListenAndServe(ctx context.Context, addr string) error {
-	ln, err := net.Listen("tcp", addr)
+func (cl *Client) ListenAndServe(ctx context.Context, listen string) error {
+	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
 	}
@@ -276,78 +297,61 @@ func (cl *Client) ListenAndServe(ctx context.Context, addr string) error {
 		cl.Metrics.SetReady(true)
 		defer cl.Metrics.SetReady(false)
 	}
-	sessionCtx, cancelSessions := context.WithCancel(ctx)
-	defer cancelSessions()
-	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
-	defer stop()
-	var active sync.WaitGroup
-	var slots chan struct{}
+	go func() {
+		<-ctx.Done()
+		_ = ln.Close()
+	}()
+	var sem chan struct{}
 	if cl.MaxLocalConnections > 0 {
-		slots = make(chan struct{}, cl.MaxLocalConnections)
+		sem = make(chan struct{}, cl.MaxLocalConnections)
 	}
-	for {
-		c, e := ln.Accept()
-		if e != nil {
-			// A listener failure must cancel accepted sessions too, even when
-			// the parent context has not been canceled.
-			cancelSessions()
-			// Do not return while accepted sessions are still running.
-			// Cancellation closes their local TCP sockets via HandleContext.
-			if err := cl.waitForSessions(&active); err != nil {
-				return err
+	var wg sync.WaitGroup
+	defer func() {
+		wait := make(chan struct{})
+		go func() {
+			wg.Wait()
+			close(wait)
+		}()
+		timeout := cl.ShutdownTimeout
+		if timeout == 0 {
+			timeout = 5 * time.Second
+		}
+		if timeout > 0 {
+			select {
+			case <-wait:
+			case <-time.After(timeout):
 			}
+		} else {
+			<-wait
+		}
+	}()
+	for {
+		c, err := ln.Accept()
+		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
-			return e
+			return err
 		}
-		if ctx.Err() != nil {
-			_ = c.Close()
-			return cl.waitForSessions(&active)
-		}
-		if slots != nil {
+		if sem != nil {
 			select {
-			case slots <- struct{}{}:
+			case sem <- struct{}{}:
 			default:
-				// Reject excess sessions before starting an HTTP request.
+				_ = c.Close()
 				if cl.Metrics != nil {
 					cl.Metrics.Reject()
 				}
-				_ = c.Close()
 				continue
 			}
 		}
-		active.Add(1)
+		wg.Add(1)
 		go func() {
-			defer active.Done()
-			if slots != nil {
-				defer func() { <-slots }()
+			defer wg.Done()
+			if sem != nil {
+				defer func() { <-sem }()
 			}
-			_ = cl.HandleContext(sessionCtx, c)
+			_ = cl.HandleContext(ctx, c)
 		}()
-	}
-}
-
-// waitForSessions bounds the wait, but cannot forcibly terminate a broken HTTP
-// RoundTripper. A timeout is an explicit error, never a successful drain.
-func (cl *Client) waitForSessions(active *sync.WaitGroup) error {
-	done := make(chan struct{})
-	go func() { active.Wait(); close(done) }()
-	timeout := cl.ShutdownTimeout
-	if timeout == 0 {
-		timeout = 5 * time.Second
-	}
-	if timeout < 0 {
-		<-done
-		return nil
-	}
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case <-done:
-		return nil
-	case <-timer.C:
-		return fmt.Errorf("shutdown timed out waiting for active TCP sessions")
 	}
 }
 
@@ -357,9 +361,9 @@ type flushWriter struct {
 }
 
 func (f flushWriter) Write(p []byte) (int, error) {
-	n, e := f.w.Write(p)
-	if e == nil {
-		e = f.rc.Flush()
+	n, err := f.w.Write(p)
+	if err == nil {
+		_ = f.rc.Flush()
 	}
-	return n, e
+	return n, err
 }
