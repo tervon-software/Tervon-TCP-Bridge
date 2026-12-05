@@ -355,7 +355,7 @@ func NewClient(tlsConfig *tls.Config, url, service string, desync ...DPIEngineCo
 		if dpiDialer != nil {
 			rawConn, err = dpiDialer.DialContext(handshakeCtx, network, addr)
 		} else {
-			rawConn = (&net.Dialer{Timeout: timeout}).DialContext(handshakeCtx, network, addr)
+			rawConn, err = (&net.Dialer{Timeout: timeout}).DialContext(handshakeCtx, network, addr)
 		}
 		if err != nil {
 			return nil, err
