@@ -29,3 +29,6 @@
 
 ## Проверка локальных ссылок (2026-12-15)
 GitHub API: HEAD `075f1742ef70df1620d06bd334cf80c5929d3637`; дерево содержит 376 файлов, из них 47 Markdown. Проверены относительные ссылки в `docs/README.md` (14), `docs/archive/README.md` (6), `docs/TDP.ru.md` (5), `release-source/tdp-linux/README.md` (0). Итого 25 ссылок, отсутствующих целей 0. Внешние URL, якоря, остальные Markdown и ссылки внутри исходников не проверялись. Статус SELECTED_LINKS_PASS; FULL_LINK_AUDIT_PENDING. Удалений и изменений кода нет.
+
+## Первый пакет удаления устаревших прототипных документов
+В рабочей ветке создан `docs/archive/PROTOTYPE_TECHNOLOGIES.md` с технологиями, инструментами и точными Git-ссылками на оригиналы. Из текущего дерева удалены `docs/Server/M0_VERIFICATION.md`, `docs/Server/LAB_SERVER_PREPARATION.md`, `docs/Server/HOMESERVER_INTEGRATION_2026-11-15.md`. Удаление подтверждено GitHub commit `17f4d0d1413db7d371c4e61219000fcaada412bf`. В корневом README, архивном указателе и данном журнале прямых ссылок на эти пути не обнаружено; полный поиск по репозиторию и регрессия не выполнены. Статус PARTIAL_CLEANUP, не PASS. Код, бинарники и релизные снимки не изменены.
