@@ -26,3 +26,6 @@
 
 ## Техническое описание TDP
 Создан `docs/TDP.ru.md` по закреплённым исходникам `release-source/tdp-linux/cmd/bridge/main.go` и `tdp.go`, а также журналу TDP. Исправлена отсутствовавшая цель ссылки из `docs/README.md` и `release-source/tdp-linux/README.md`. Сборка, живое E2E и полный аудит ссылок не выполнялись; статус DOC_CREATED, не PASS.
+
+## Проверка локальных ссылок (2026-12-15)
+GitHub API: HEAD `075f1742ef70df1620d06bd334cf80c5929d3637`; дерево содержит 376 файлов, из них 47 Markdown. Проверены относительные ссылки в `docs/README.md` (14), `docs/archive/README.md` (6), `docs/TDP.ru.md` (5), `release-source/tdp-linux/README.md` (0). Итого 25 ссылок, отсутствующих целей 0. Внешние URL, якоря, остальные Markdown и ссылки внутри исходников не проверялись. Статус SELECTED_LINKS_PASS; FULL_LINK_AUDIT_PENDING. Удалений и изменений кода нет.
