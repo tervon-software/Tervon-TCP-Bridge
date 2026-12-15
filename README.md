@@ -4,7 +4,7 @@
 
 **TDP:** [Описание, настройка сервера и Android, мониторинг](docs/TDP.ru.md). TDP переносит TCP-поток через QUIC и поддерживает переход на TCP при потере действующего пути QUIC.
 
-**TervonVPN DPI для Android 1.0.62 (ARM64):** [Скачать APK](https://github.com/tervon-software/Tervon-TCP-Bridge/releases/download/android-v1.0.62/tervonvpndpi-1.0.62+63.apk) · [Описание и установка](docs/ANDROID-v1.0.2.ru.md) · [Страница релиза](https://github.com/tervon-software/Tervon-TCP-Bridge/releases/tag/android-v1.0.62) · [SHA256](https://github.com/tervon-software/Tervon-TCP-Bridge/releases/download/android-v1.0.34/tervonvpndpi-1.0.34%2B35.apk.sha256).
+**TervonVPN DPI для Android 1.0.62 (ARM64):** [Скачать APK](https://github.com/tervon-software/Tervon-TCP-Bridge/releases/download/android-v1.0.62/tervonvpndpi-1.0.62+63.apk) · [Описание и установка](docs/ANDROID-v1.0.2.ru.md) · [Страница релиза](https://github.com/tervon-software/Tervon-TCP-Bridge/releases/tag/android-v1.0.62) · [SHA256](https://github.com/tervon-software/Tervon-TCP-Bridge/releases/download/android-v1.0.62/tervonvpndpi-1.0.62+63.apk.sha256).
 
 **Сервер Bridge v1.0.2 M6 (Linux x86-64):** [Скачать актуальный бинарник](https://github.com/tervon-software/Tervon-TCP-Bridge/releases/download/v1.0.2/tervon-bridge-linux-amd64-v1.0.2-m6) · [SHA256](https://github.com/tervon-software/Tervon-TCP-Bridge/releases/download/v1.0.2/SHA256SUMS-m6) · [Установка на Linux](docs/INSTALL-v1.0.2.ru.md) · [Страница релиза](https://github.com/tervon-software/Tervon-TCP-Bridge/releases/tag/v1.0.2).
 
