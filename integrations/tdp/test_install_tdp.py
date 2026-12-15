@@ -1,6 +1,7 @@
 """Filesystem-only tests for isolated TDP staging. No systemctl calls."""
 import importlib.util
 import tempfile
+import socket
 import unittest
 from pathlib import Path
 
@@ -26,6 +27,22 @@ class InstallTests(unittest.TestCase):
         self.assertIn("ExecStart=", unit.read_text())
         with self.assertRaises(ValueError):
             installer.stage(self.binary, self.config, self.root)
+
+    def test_occupied_tcp_listener(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            port = listener.getsockname()[1]
+            with self.assertRaises(ValueError):
+                installer.check_ports({"mode": "tdp-client", "listen": f"127.0.0.1:{port}"})
+
+    def test_occupied_udp_listener(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            with self.assertRaises(ValueError):
+                installer.check_ports({"mode": "server", "listen": "127.0.0.1:0",
+                                       "tdp_listen": f"127.0.0.1:{port}"})
 
     def test_unit_is_isolated(self):
         self.assertEqual(installer.UNIT, "tervon-tdp.service")
