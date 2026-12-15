@@ -1,6 +1,8 @@
 """Isolated unit tests for the read-only TDP preflight."""
 import importlib.util
 import tempfile
+import subprocess
+import shutil
 import unittest
 from pathlib import Path
 
@@ -11,12 +13,26 @@ spec.loader.exec_module(preflight)
 
 
 class PreflightTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pki = tempfile.TemporaryDirectory()
+        root = Path(cls.pki.name)
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                        "-keyout", str(root / "server.key"), "-out", str(root / "server.pem"),
+                        "-days", "1", "-subj", "/CN=tdp-test"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        shutil.copyfile(root / "server.pem", root / "ca.pem")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pki.cleanup()
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
         for name in ("server.pem", "server.key", "ca.pem"):
-            (root / name).write_text("test-only")
+            shutil.copyfile(Path(self.pki.name) / name, root / name)
         self.base = {
             "mode": "server",
             "listen": "127.0.0.1:18443",
@@ -36,6 +52,21 @@ class PreflightTests(unittest.TestCase):
                          server_name="bridge.example.org", tdp_route_port=19000,
                          max_local_connections=16)
         preflight.check(self.base)
+
+    def test_invalid_certificate_content(self):
+        Path(self.base["cert_file"]).write_text("not a PEM")
+        with self.assertRaises(ValueError):
+            preflight.check(self.base)
+
+    def test_invalid_private_key(self):
+        Path(self.base["key_file"]).write_text("not a key")
+        with self.assertRaises(ValueError):
+            preflight.check(self.base)
+
+    def test_invalid_ca(self):
+        Path(self.base["ca_file"]).write_text("not a CA")
+        with self.assertRaises(ValueError):
+            preflight.check(self.base)
 
     def test_missing_certificate(self):
         self.base["ca_file"] = "/missing/ca.pem"
