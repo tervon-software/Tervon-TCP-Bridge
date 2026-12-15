@@ -21,5 +21,7 @@ jobs:
           python-version: '3.11'
       - name: Syntax
         run: python -m py_compile integrations/tdp/tdp-preflight.py integrations/tdp/test_tdp_preflight.py
+      - name: Installer selector regression
+        run: bash integrations/tdp/test_install_selector.sh
       - name: Unit tests
         run: python -m unittest discover -s integrations/tdp -p 'test_*.py' -v
