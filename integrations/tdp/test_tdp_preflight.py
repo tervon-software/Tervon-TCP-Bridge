@@ -62,6 +62,23 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             preflight.check(self.base)
 
+    def test_malformed_json_types(self):
+        for invalid in (None, [], "server"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                preflight.check(invalid)
+
+    def test_client_invalid_route_port_type(self):
+        self.base.update(mode="tdp-client", remote_address="127.0.0.1:19443",
+                         server_name="bridge.example.org", tdp_route_port="19000",
+                         max_local_connections=16)
+        with self.assertRaises(ValueError):
+            preflight.check(self.base)
+
+    def test_ipv6_endpoint(self):
+        self.assertEqual(preflight.endpoint("[::1]:19443"), ("[::1]", 19443))
+        with self.assertRaises(ValueError):
+            preflight.endpoint("::1:19443")
+
     def test_invalid_ports(self):
         for value in ("127.0.0.1:0", "127.0.0.1:65536", "bad"):
             with self.subTest(value=value), self.assertRaises(ValueError):
