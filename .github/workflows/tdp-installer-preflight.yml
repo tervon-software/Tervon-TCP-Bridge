@@ -3,10 +3,12 @@ on:
   push:
     paths:
       - 'integrations/tdp/**'
+      - 'install.sh'
       - '.github/workflows/tdp-installer-preflight.yml'
   pull_request:
     paths:
       - 'integrations/tdp/**'
+      - 'install.sh'
       - '.github/workflows/tdp-installer-preflight.yml'
 permissions:
   contents: read
