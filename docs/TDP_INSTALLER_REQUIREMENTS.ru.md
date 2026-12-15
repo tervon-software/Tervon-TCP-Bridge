@@ -30,3 +30,6 @@
 
 ## Тестовый пакет preflight
 Добавлен `integrations/tdp/test_tdp_preflight.py` commit `f0717a6dcf9881cd0db80c6f9472679b33563b11`: восемь тестов корректного server/client, PKI-файлов, ACL, backend и портов. На локальной копии preflight выполнены `python -m py_compile` (PASS) и три выбранные проверки валидного server, недопустимых портов и backend (PASS); это не запуск всех тестов из GitHub commit. Полный запуск: `python3 -m unittest discover -s integrations/tdp -p 'test_*.py' -v`. Статус TESTS_ADDED / FULL_TEST_PENDING. Никаких системных изменений.
+
+## Продолжение проверки preflight
+`ab6d578780aabdbcb625ee241f9d067cc7e4d31d`: усилена проверка JSON object, типов `tdp_route_port` и `max_local_connections`, синтаксиса IPv4/DNS и bracketed IPv6 endpoint без DNS-запросов. `b501731b8d0bf3448ddcb2dd3d1fe58dfca130c7`: добавлены тесты некорректных типов и IPv6. `520d649f9bfa88c181e834109295011f84a20426`: добавлен отдельный GitHub Actions workflow для Python 3.11. Проверка GitHub Actions API на этой ветке вернула `total_count=0`; CI не запускался или недоступен. **TEST_PENDING**, не PASS. Установщик не завершён, чистая установка не проводилась. `prototype/`, M6 и работающие службы не изменены.
