@@ -7,6 +7,7 @@ import platform
 import re
 import ipaddress
 import sys
+import ssl
 from pathlib import Path
 
 EXPECTED_SHA256 = "9460847a0243d8b5ec86455d454d43a88aeb9b479017aaffcb18b059a1b3b3e4"
@@ -39,6 +40,12 @@ def check(config):
         file = Path(config[key])
         if not file.is_file() or file.stat().st_size == 0:
             raise ValueError("missing certificate or key: " + key)
+    try:
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        tls.load_cert_chain(config["cert_file"], config["key_file"])
+        tls.load_verify_locations(cafile=config["ca_file"])
+    except (OSError, ssl.SSLError) as error:
+        raise ValueError("invalid TLS certificate, key or CA: " + str(error)) from error
     if mode == "server":
         endpoint(config["tdp_listen"])
         if config["listen"] == config["tdp_listen"]:
