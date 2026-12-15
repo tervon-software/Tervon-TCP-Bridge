@@ -5,6 +5,7 @@ import hashlib
 import json
 import platform
 import re
+import ipaddress
 import sys
 from pathlib import Path
 
@@ -16,9 +17,20 @@ def endpoint(value):
     host, _, port = value.rpartition(":")
     if not host or not port.isdecimal() or not 1 <= int(port) <= 65535:
         raise ValueError("invalid host:port")
+    if host.startswith("[") and host.endswith("]"):
+        try:
+            ipaddress.IPv6Address(host[1:-1])
+        except ValueError:
+            raise ValueError("invalid IPv6 endpoint") from None
+    elif ":" in host:
+        raise ValueError("IPv6 endpoint must use brackets")
+    elif not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", host):
+        raise ValueError("invalid host")
     return host, int(port)
 
 def check(config):
+    if not isinstance(config, dict):
+        raise ValueError("configuration must be a JSON object")
     mode = config.get("mode")
     if mode not in ("server", "tdp-client"):
         raise ValueError("expected server or tdp-client")
@@ -46,9 +58,9 @@ def check(config):
                 raise ValueError("ACL references missing route")
     else:
         endpoint(config["remote_address"])
-        if not config.get("server_name") or not 1 <= config.get("tdp_route_port", 0) <= 65535:
+        if not isinstance(config.get("tdp_route_port"), int) or not config.get("server_name") or not 1 <= config["tdp_route_port"] <= 65535:
             raise ValueError("tdp-client requires server_name and tdp_route_port")
-        if config.get("max_local_connections", 0) <= 0:
+        if not isinstance(config.get("max_local_connections"), int) or config["max_local_connections"] <= 0:
             raise ValueError("tdp-client requires positive max_local_connections")
 
 def main():
